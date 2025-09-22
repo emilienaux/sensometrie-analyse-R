@@ -1,0 +1,250 @@
+---
+title: "Sensométrie"
+author: ''
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    highlight: pygments
+    theme: readable
+    toc: true
+    toc_depth: 2
+    toc_float:
+      collapsed: false
+      smooth_scroll: false
+  pdf_document:
+    toc: false
+    toc_depth: '3'
+    latex_engine: xelatex
+  word_document:
+    toc: false
+    toc_depth: '3'
+header-includes:
+- \usepackage{fontspec}
+- \setmainfont{Arial}
+- \usepackage{booktabs}
+- \usepackage{tabu}
+- \usepackage{float}
+- \usepackage{xcolor}
+- \usepackage{tcolorbox}
+- \usepackage{colortbl}
+editor_options:
+  markdown:
+    wrap: 72
+---
+
+## \fontsize{12}{15}
+
+```{r, setup, include = FALSE}
+options(digits = 6, show.signif.stars = TRUE)
+knitr::opts_chunk$set(
+  tidy = FALSE,     # display code as typed
+  tidy.opts = list(blank = FALSE, width.cutoff = 60),
+  size = "small",   # slightly smaller font for code
+  comment = "",
+  fig.align = "center",
+  cache = TRUE,
+  message = FALSE,
+  warning = FALSE)
+```
+
+```{r functions, include=FALSE}
+# A function for captioning and referencing images
+fig <- local({
+    i <- 0
+    ref <- list()
+    list(
+        cap=function(refName, text) {
+            i <<- i + 1
+            ref[[refName]] <<- i
+            paste("Figure ", i, ": ", text, sep="")
+        },
+        ref=function(refName) {
+            ref[[refName]]
+        })
+})
+```
+
+```{r, echo=FALSE, message=FALSE, warning=FALSE}
+Install_and_Load <- function(packages) {
+  k <- packages[!(packages %in% installed.packages()[, "Package"])];
+  if(length(k)) {
+    install.packages(k, repos = "https://cran.rstudio.com/");
+  }
+  for(package_name in packages) {
+    library(package_name, character.only = TRUE, quietly = TRUE);
+  }
+}
+Install_and_Load(c("nnet","AER","RcmdrMisc"))
+```
+
+Dans le cadre d'une analyse sensorielle, 12 juges ont évalué 4 variétés de fraises, avec deux dégustations par variété. À chaque dégustation, les juges ont attribué une note de 1 à 10 pour 10 descripteurs sensoriels.Cela représente un total de 96 fiches de dégustation (12 juges x 4 variétés x 2 répétitions) comprenant l'identification du juge, le code de la variété fraise, le moment de dégustation et les notes attribuées aux 10 descripteurs.
+
+L'objectif est d'identifier les différences entre les variétés de fraises en se basant sur les descripteurs sensoriels. Pour cela, nous considérons que la variabilité des notes peut provenir des facteurs code_juge, code_produit et moment_de_dégustation.
+
+Les commandes suivantes permettent de visualiser et remanier le jeu de données. L'utilisation de la fonction pivot_wider du package tidyr permet d' "élargir" les données en augmentant le nombre de colonnes et en réduisant le nombre de lignes. Les lignes comprenant une même modalité sont rassemblées en créant une nouvelle colonne.
+
+```{r}
+library(readxl)
+library(dplyr)
+library(tidyr)
+data<-read_excel("2025_resultats_2R.xlsx", sheet="Profile")
+data<-data %>% select(-TrialName,-Date,-NomFonction)
+data<- data %>% pivot_wider(names_from=AttributeName,values_from=Note)
+data$CJ<-as.factor(as.character(data$CJ))
+data$ProductName<-as.factor(as.character(data$ProductName))
+data$NR<-as.factor(as.character(data$NR))
+summary(data)
+```
+
+Afin d'identifier les sources de variabilité des descripteurs, nous appliquerons un modèle d'analyse de variance. L’objectif est de comprendre comment chaque facteur (produit, juge, session) contribue à la variation des notes.
+
+```{r}
+library(FactoMineR)
+LinearModel(Taille~NR+CJ+ProductName,data)
+```
+
+Nous avons testé différentes versions du modèle, en retirant certains
+effets tout en conservant systématiquement l’effet produit.
+
+```{r}
+library(FactoMineR)
+LinearModel(Taille~CJ+ProductName,data)
+LinearModel(Taille~NR+ProductName,data)
+```
+
+Plus le modèle est complet (plus il contient de facteurs), plus l’effet produit est significatif. À l’inverse, retirer des effets augmente les résidus et les p-valeurs. Les moyennes ajustées (μ + αᵢ) restent relativement stables, même avec des modèles réduits.
+
+Nous avons ensuite créé un tableau de dimension 4 par 10, correspondant aux 4 produits et aux 10 descripteurs en actif. Dans ce tableau les intersections entre les lignes et les colonnes correspondent à la moyenne ajustée (^µ + αî). 
+
+À ce tableau, nous avons ajouté 96 lignes supplémentaires illustratives (issues des mesures individuelles) ainsi qu’une colonne pour l’effet produit. Lorsqu'on projette ces données dans l’espace factoriel d’une ACP, on observe 4 groupes de 24 points, chacun regroupant les jugements associés à un même produit. Le barycentre de chaque groupe correspond au profil sensoriel moyen de la fraise correspondante.
+
+Pour estimer la variabilité de ces moyennes, nous avons simulé plusieurs combinaisons possibles du panel, en modifiant légèrement la composition (par exemple, remplacer le juge 11 par le juge 12). Après plusieurs itérations, nous obtenons une distribution de barycentres, autour desquels nous traçons des ellipses de confiance. Cela permet d’évaluer la stabilité du profil moyen de chaque produit. Ainsi la variabilité des données individuelles est plus grande que celle des barycentres, et plus les ellipses sont reserrées, plus le jugement moyen est valide. Ainsi l'écart type des données moyennes sera plus petit que l'écart type des données individuelles.
+
+Si nous générons 500 tableaux de 4 produits × 10 descripteurs selon des simulations de panels, et projetons chaque descripteur en tant que variable supplémentaire dans l’espace sensoriel le nuage des 500 points projetés autour de chaque vecteur sensoriel permet de voir la variabilité du descripteur. 
+
+Si les points sont regroupés autour du vecteur, cela indique une bonne discrimination du descripteur, et si les points sont éloignés ou dispersés, cela indique que le descripteur ne contribue pas ou peu.
+
+Afin de s'assurer que nos données descriptives tiennent la route, nous nous demandons a quelles intractions s'interesser. Nous voulons évaluer la qualité de notre produit. Ainsi pour s'assurer que les décisions prises sur les produits ont du sens, nou snous interessons aux  intercations relatives au produit. Dès lors, l'interaction juge~session n'est pas pertinente dans l'évaluation car l'effet produit n'est pas concerné.
+
+On s'interesse donc aux interactions produit~session et produit~juge.
+
+Que dit produit~session du panel? Cete intéraction mesure le caractère répétable du panel (i.e. vérifier si d'une session à l'autre, un juge dit la meme chose)
+
+Que dit produit~juge du panel? Cette inétarction mesure le caractère reproductible (i.e. vérifier que d'un juge à l'autre, ils disent la meme chose)
+
+Ainsi, comprendre la qualité des données c'est comprendre l'effet produit.
+
+Nous pouvons également nous aider de la résiduelle pour tester ce qu'on a estimé, et quelles intéractions et/ou effets nous avons négligé. 
+
+```{r}
+library(SensoMineR)
+library(FactoMineR)
+
+?decat()
+
+data<-as.data.frame(data)
+resdecat<-decat(data, formul="~ProductName+CJ",firstvar = 5)
+barrow(resdecat$tabT)
+barrow(t(resdecat$tabT), numr = 3, numc = 3)
+barrow(resdecat$coeff, color = "orange") 
+
+names(resdecat)
+resdecat$resT
+resdecat$adjmean
+PCA(resdecat$adjmean)
+```
+
+Notons que les coefficients correspondent aux alpha du modele d'analyse de
+variance. Si alpha (écart à la moyenne) est positif, alors le produit prend des valeurs
+supérieures à la moyenne de l'espace produit toutes fraises confondues,
+et inversement.
+
+'Ajusted Means' correspond au tableau des moyennes ajustées. La
+structure qu'on observe est la structure qui apparaitrait si on faisait
+l'ACP. On peut déja lire que sur la première dimension de l'ACP, on a
+une opposition entre Fraise A et Fraise C, on retrouve aussi cette
+opposition au niveau des colonnes. Les colonnes sur la droite du tableau
+sont opposées à celles sur la gauche. C'est la représentation la plus
+opperationnelle car elle nous permet déja d'identifier des groupes de
+produits.
+
+```{r}
+?panellipse
+panellipse(data, col.p = 3, col.j = 2, firstvar = 5)
+```
+
+Dans le cadre de l'analyse JAR nous conservons un tableau de 96 lignes
+correspondant aux évaluations individuelles, avec 10 colonnes décrivant
+les descripteurs sensoriels évalués qualitativement (par exemple : trop
+sucré, pas assez sucré, juste bien (JAR)) et une colonne quantitative
+représentant la note d’appréciation globale (liking).
+
+L’objectif est d’identifier quels attributs, lorsqu’ils sont perçus
+comme des défauts, impactent négativement le liking. Autrement dit, il
+s’agit de comprendre ce qui pénalise l’appréciation d’un produit par les
+consommateurs.
+
+On construit un modèle linéaire dans lequel la variable indicatrice est
+le liking, et les variables explicatives sont les modalités perçues
+comme des défauts (ex. trop sucré, pas assez sucrée).
+
+Les données JAR étant qualitatives, on crée un tableau disjonctif
+complet : chaque modalité est transformée en une variable binaire (0/1),
+indiquant si le défaut a été coché par le consommateur. On exclut les
+réponses JAR, car elles ne sont pas considérées comme problématiques
+pour l’appréciation.
+
+Ce modèle permet d’estimer l’effet de chaque défaut perçu sur la note de
+liking. Si un coefficient est négatif et significatif, cela signifie que
+la perception de ce défaut réduit l’appréciation globale du produit.
+
+Il faut savoir distinguer ce qui est imposé de ce qui ne l'est pas, ici
+on étudie les défauts, mais on peut aussi ajouter au modèle tout ce qui
+peut impacter le liking par exemple l'effet produit.
+
+```{r}
+orange<-read.table("orange.csv", sep=";", header=TRUE)
+res<-AovSum(Liking~Nc+Io+Su+Ac+Bt+Pu,data=orange)
+res
+```
+
+La cartographie des préférence relie les profils sensoriels des produits
+aux préférences des consommateurs, afin d’identifier les zones
+sensorielles les plus appréciées. Cette méthode repose sur l'hypothèse
+que deux produits ayant un profil sensoriel identique (voisinage) seront
+appréciés de la même manière par un même consommateur.
+
+On commence par construire une ACP (Dim1 et Dim2).
+
+Pour chaque consommateur, on ajuste un modèle linéaire pour relier ses
+notes de préférence (liking) à la position des produits dans l'espace
+sensoriel de l'ACP.
+
+On suppose ainsi que si un consommateur apprécie un produit, il aimera
+également les produits situés dans son voisinage sensoriel. À partir de
+ce modèle, on peut prédire le liking du consommateur pour une grille
+fine de points couvrant tout l’espace sensoriel. Cela permet de générer
+une surface de réponse représentant ses préférences dans cet espace.
+
+En répétant cette opération pour l’ensemble des consommateurs, on peut
+estimer pour chaque point du maillage (chaque produit potentiel) le
+pourcentage de consommateurs susceptibles de l’apprécier. On obtient
+alors une carte de préférences globale, indiquant les zones sensorielles
+aimées par beaucoup ou au contraire aimées par certains mais pas par
+d’autres.
+
+```{r}
+?carto
+data(cocktail)
+res.pca <- PCA(senso.cocktail)
+res.carto <- carto(res.pca$ind$coord[,1:2], hedo.cocktail)
+```
+
+
+Lors d'une ACP, on change de repère en projetant les données dans un nouvel espace défini par les axes principaux. Ce changement de repère se fait à l'aide d'une matrice de passage.
+
+On se demande s'il est possible de retrouver le profil produit à partir des résultats d'une ACP, c'est-à-dire de faire le chemin inverse. 
+
+Si l'on réalise une ACP en retenant l'intégralité des dimensions, alors rien ne change. En effet on conserve toute l'information, la variance et la position des points reste la même.
+
+Si maintenant on ne retient que les premières dimensions, on obtient une légère différence car les pourcentages d'inertie des dimensions qui n'ont pas été retenues sont redistribués, ce qui augmente le pourcentage d'inertie des premières dimensions. Donc l’inertie relative de chaque axe augmente, car elle est recalculée dans l’espace restreint. Cependant, la structure des points dans ce sous-espace ne change pas : leur position relative reste la même, car la variance sur ces axes est inchangée.
