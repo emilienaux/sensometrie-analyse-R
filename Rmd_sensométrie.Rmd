@@ -248,3 +248,4 @@ On se demande s'il est possible de retrouver le profil produit à partir des ré
 Si l'on réalise une ACP en retenant l'intégralité des dimensions, alors rien ne change. En effet on conserve toute l'information, la variance et la position des points reste la même.
 
 Si maintenant on ne retient que les premières dimensions, on obtient une légère différence car les pourcentages d'inertie des dimensions qui n'ont pas été retenues sont redistribués, ce qui augmente le pourcentage d'inertie des premières dimensions. Donc l’inertie relative de chaque axe augmente, car elle est recalculée dans l’espace restreint. Cependant, la structure des points dans ce sous-espace ne change pas : leur position relative reste la même, car la variance sur ces axes est inchangée.
+
